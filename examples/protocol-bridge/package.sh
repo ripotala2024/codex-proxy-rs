@@ -18,7 +18,7 @@ if ! command -v "$plugin_cli" >/dev/null 2>&1; then
   exit 1
 fi
 
-cargo build --release \
+cargo build --locked --release \
   --manifest-path "$plugin_root/backend/Cargo.toml" \
   --target "$target"
 

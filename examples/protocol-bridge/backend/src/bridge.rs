@@ -20,7 +20,7 @@ use gateway_plugin_sdk::{
         MiddlewareResult, PluginBuilder,
     },
 };
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 const SOURCE_MESSAGES: &str = "messages";
 const SOURCE_RESPONSES: &str = "responses";
@@ -103,7 +103,7 @@ async fn handle_http(mut call: HttpCall) -> Result<HttpResponse, PluginFault> {
     if requested_stream {
         Ok(sse_response(output))
     } else {
-        json_response(output, source, &request)
+        json_response(output, source)
     }
 }
 
@@ -352,23 +352,23 @@ fn sse_response(events: Vec<Value>) -> HttpResponse {
     response
 }
 
-fn json_response(
-    events: Vec<Value>,
-    source: &str,
-    original_request: &Map<String, Value>,
-) -> Result<HttpResponse, PluginFault> {
+fn json_response(events: Vec<Value>, source: &str) -> Result<HttpResponse, PluginFault> {
     let value = if source == SOURCE_RESPONSES {
-        let converter = MessagesToResponsesStream::new(original_request);
-        let mut message = Value::Null;
-        let mut accumulator = MessagesAccumulator::default();
-        for event in events {
-            if let Some(value) = accumulator.push(&event).map_err(bridge_error)? {
-                message = value;
-            }
-        }
-        converter
-            .complete_json_event(&message)
-            .map_err(bridge_error)?
+        // `translate_stream` 已将 Messages 事件转换成 Responses 事件。
+        // 非流式 Responses 合同需要返回终态 response 对象，而不是把 Responses
+        // 事件再次当成 Messages 事件累加，否则会丢失工具调用和响应状态。
+        events
+            .into_iter()
+            .rev()
+            .find_map(|event| {
+                matches!(
+                    event.get("type").and_then(Value::as_str),
+                    Some("response.completed") | Some("response.incomplete")
+                )
+                .then(|| event.get("response").cloned())
+                .flatten()
+            })
+            .ok_or_else(|| protocol_fault("upstream produced no complete response"))?
     } else {
         let mut accumulator = MessagesAccumulator::default();
         let mut message = Value::Null;
@@ -427,13 +427,19 @@ mod tests {
     #[test]
     fn preserves_authorization_header_scheme() {
         let headers = [request_header("authorization", "Basic external-credential")];
-        assert_eq!(authorization_header(&headers).unwrap(), "Basic external-credential");
+        assert_eq!(
+            authorization_header(&headers).unwrap(),
+            "Basic external-credential"
+        );
     }
 
     #[test]
     fn canonicalizes_anthropic_api_key() {
         let headers = [request_header("x-api-key", "sk-anthropic")];
-        assert_eq!(authorization_header(&headers).unwrap(), "Bearer sk-anthropic");
+        assert_eq!(
+            authorization_header(&headers).unwrap(),
+            "Bearer sk-anthropic"
+        );
     }
 
     #[test]

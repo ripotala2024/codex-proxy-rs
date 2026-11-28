@@ -14,8 +14,8 @@
 
 ```bash
 cargo fmt --manifest-path backend/Cargo.toml
-cargo test --manifest-path backend/Cargo.toml
-cargo build --release --manifest-path backend/Cargo.toml
+cargo test --locked --manifest-path backend/Cargo.toml
+cargo build --locked --release --manifest-path backend/Cargo.toml
 ./package.sh x86_64-unknown-linux-gnu
 ```
 
