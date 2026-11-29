@@ -447,4 +447,32 @@ mod tests {
         let headers = [request_header("x-goog-api-key", "sk-genai")];
         assert_eq!(authorization_header(&headers).unwrap(), "Bearer sk-genai");
     }
+
+    #[tokio::test]
+    async fn responses_json_returns_the_terminal_response_object() {
+        let events = vec![
+            serde_json::json!({
+                "type": "response.created",
+                "response": {"id": "resp_1", "status": "in_progress"}
+            }),
+            serde_json::json!({
+                "type": "response.completed",
+                "response": {
+                    "id": "resp_1",
+                    "object": "response",
+                    "status": "completed",
+                    "output": [{"type": "message", "content": []}]
+                }
+            }),
+        ];
+        let response = json_response(events, SOURCE_RESPONSES).expect("JSON response");
+        let mut body = response.body;
+        let Some(HttpFrame::Data(bytes)) = body.read().await.expect("response body") else {
+            panic!("response body must be bytes");
+        };
+        let value: Value = serde_json::from_slice(&bytes).expect("response JSON");
+        assert_eq!(value["id"], "resp_1");
+        assert_eq!(value["object"], "response");
+        assert_eq!(value["status"], "completed");
+    }
 }
